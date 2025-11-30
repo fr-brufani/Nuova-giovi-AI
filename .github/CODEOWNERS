@@ -1,0 +1,15 @@
+# .github/CODEOWNERS
+# Questo file definisce chi deve approvare le modifiche ai file
+
+# ============================================
+# FRONTEND - TEAM PUÒ MODIFICARE LIBERAMENTE
+# ============================================
+# Il team può modificare tutto il frontend senza approvazione
+/giovi-ai/giovi/frontend/giovi-ai-working-app/ @fr-brufani
+
+# ============================================
+# TUTTO IL RESTO - RICHIEDE APPROVAZIONE OBBLIGATORIA
+# ============================================
+# Qualsiasi modifica al backend, configurazioni, deploy, etc. richiede approvazione
+* @fr-brufani
+
