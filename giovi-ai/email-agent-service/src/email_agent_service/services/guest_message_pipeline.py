@@ -401,11 +401,41 @@ class GuestMessagePipelineService:
                 if not is_test and msg_is_test:
                     continue  # Se cerchiamo non-test, salta test
                 
-                messages.append({
-                    "sender": data.get("sender", "unknown"),
-                    "text": data.get("text", ""),
-                    "timestamp": data.get("timestamp"),
-                })
+                # NUOVA STRUTTURA UNIFICATA: un documento può contenere guestMessage + risposta (AI o host)
+                guest_message = data.get("guestMessage")
+                ai_response = data.get("aiResponse")
+                host_response = data.get("hostResponse")
+                
+                if guest_message:
+                    # Documento unificato: aggiungi messaggio guest
+                    messages.append({
+                        "sender": "guest",
+                        "text": guest_message,
+                        "timestamp": data.get("guestTimestamp") or data.get("timestamp"),
+                    })
+                    
+                    # Aggiungi risposta AI se presente
+                    if ai_response:
+                        messages.append({
+                            "sender": "host",
+                            "text": ai_response,
+                            "timestamp": data.get("aiTimestamp") or data.get("timestamp"),
+                        })
+                    
+                    # Aggiungi risposta host manuale se presente
+                    if host_response:
+                        messages.append({
+                            "sender": "host",
+                            "text": host_response,
+                            "timestamp": data.get("hostTimestamp") or data.get("timestamp"),
+                        })
+                else:
+                    # STRUTTURA VECCHIA (retrocompatibilità): documenti separati con sender e text
+                    messages.append({
+                        "sender": data.get("sender", "unknown"),
+                        "text": data.get("text", ""),
+                        "timestamp": data.get("timestamp"),
+                    })
 
             return messages
         except Exception as e:

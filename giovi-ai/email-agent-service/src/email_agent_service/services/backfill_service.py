@@ -40,6 +40,17 @@ class GmailBackfillService:
         self._lookback_days = lookback_days
 
     def run_backfill(self, host_id: str, email: str, force: bool = False, firestore_client=None) -> List[ParsedEmail]:
+        # Check: Se Lodgify è attivo, blocca backfill Gmail
+        if firestore_client:
+            from ..services.integrations.lodgify_helper import is_lodgify_active_for_host
+            if is_lodgify_active_for_host(host_id, firestore_client):
+                logger.warning(f"[BACKFILL] Bloccato: Lodgify attivo per host {host_id}")
+                from fastapi import HTTPException
+                raise HTTPException(
+                    status_code=400,
+                    detail="Gmail backfill disabilitato: Lodgify è attivo per questo host.",
+                )
+        
         all_parsed, skipped_count = self._fetch_parsed_items(
             host_id=host_id,
             email=email,

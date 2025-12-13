@@ -124,3 +124,8 @@ BackfillService / GmailWatchService
    - L'host ha abilitato `autoReplyToNewReservations` (per nuove prenotazioni)
    - Il client ha abilitato `autoReplyEnabled`
 
+
+
+
+
+

@@ -1,0 +1,93 @@
+
+
+
+ZenMaid
+
+Analisi: ZenMaid è il software che si avvicina di più al tuo modello. Il report lo classifica come
+"Verticale Specialistico B2C" per i servizi di pulizia domestica. I punti di contatto sono fortissimi:
+Target Simile: Si rivolge a un mercato B2C ad alto volume, molto simile a quello degli affitti brevi.
+Ottimizzazione Percorsi: Possiede una "MAP view per ottimizzare i percorsi e risparmiare tempo e
+carburante", che è una delle funzionalità chiave della tua idea.
+Automazione del Booking: La sua capacità di integrare moduli di "Instant Booking" è concettualmente
+simile alla tua idea di connettersi ai calendari esterni per ricevere gli input sui lavori da fare.
+Automatizza l'acquisizione e la pianificazione dell'intervento.
+Cosa Manca (secondo il report): Il report non specifica se l'integrazione è diretta con piattaforme
+come Airbnb/Booking.com, né descrive il motore di pianificazione come "intelligente" o di "allocazione
+automatica delle risorse in tempo reale". Tuttavia, è il più orientato a risolvere lo stesso tipo di
+problema operativo.
+
+Hoida
+
+Analisi: Hoida è un puro software di Field Service Management (FSM) focalizzato sull'efficienza. È un
+competitor per la parte di gestione e pianificazione delle squadre.
+Funzionalità Sovrapposte: Si concentra sulla "pianificazione, la gestione degli interventi e
+l'organizzazione del personale" per ridurre i costi operativi. Questo è un obiettivo centrale anche per il
+tuo software.
+Focus: Il suo scopo è la "massima operatività per tutta la squadra".
+Cosa Manca (secondo il report): Il report non menziona funzionalità di ottimizzazione geolocalizzata
+dei percorsi, né l'automazione intelligente e in tempo reale basata su input esterni (come i calendari).
+Sembra più uno strumento per un pianificatore umano che uno strumento che automatizza la
+pianificazione stessa.
+
+Specifiche del Prodotto (SRD Leggero)
+
+Obiettivo: Trasformare automaticamente i flussi di lavoro di pulizia in un piano operativo ottimizzato
+in tempo reale, minimizzando gli errori di scheduling e le inefficienze logistiche.
+
+1. Definizione del Problema e Proposta di Valore
+Problema Validato (Pain Point): Le società di pulizie che servono gli affitti brevi spendono un tempo
+eccessivo nella pianificazione manuale ibrida (mescolando lavori dinamici B2B con lavori statici
+B2X), portando a inefficienze operative, ritardi nei check-in e costi nascosti di viaggio.
+Proposta di Valore Unica: Fornire un motore di Smart Allocation Ibrida che genera
+automaticamente un piano di lavoro ottimizzato, garantendo il rispetto delle scadenze critiche B2B e
+massimizzando l'efficienza logistica della squadra.
+
+2. Requisiti Funzionali Core (Cosa farà il Software)
+2.1 Modulo di Gestione Dati e Input
+1. Integrazione API Dinamica (B2B): Il software si connette alle API dei gestionali dei
+Property Manager o dei canali di booking per importare automaticamente i dati dei
+check-out (lavori da fare) in tempo reale.
+2. Input Lavori Interni (B2X): Interfaccia manageriale per l'inserimento manuale o
+l'importazione dei lavori statici (uffici, condomini, ecc.) che devono essere inclusi nel piano
+giornaliero.
+3. Archivio Risorse: Memorizzazione delle anagrafiche dei dipendenti (risorse), incluse le loro
+competenze specifiche (es. sanificazione certificata) e la posizione base (per il calcolo
+delle rotte).
+4. Archivio Immobili Arricchito: Per ogni immobile/cliente, il sistema deve archiviare in modo
+strutturato: Geolocalizzazione (GPS) precisa e Caratteristiche dell'Immobile (es. metri
+quadri, numero di bagni, requisiti speciali).
+5. Calcolo Automatico Tempi (Engine Input): Utilizzando le caratteristiche dell'Immobile
+(punto 4) e la logica interna, il sistema deve calcolare automaticamente il tempo di pulizia
+stimato per ogni intervento.
+
+2.2 Modulo di Smart Allocation (Motore di Elaborazione)
+Questo è il core intelligente (una variante del VRP - Vehicle Routing Problem) che fonde i lavori B2B
+e B2X.
+6. Motore di Allocazione Ibrida: L'algoritmo riceve tutti i lavori e genera un piano giornaliero
+ottimizzato per ogni risorsa disponibile.
+
+7. Ottimizzazione Geolocalizzata: Il motore utilizza le coordinate GPS per calcolare e
+minimizzare il tempo di viaggio totale e la distanza percorsa.
+8. Gestione Vincoli Temporali Duri (Hard Constraints): L'algoritmo deve prioritizzare
+tassativamente il rispetto delle finestre di check-out/check-in B2B, assegnando le
+risorse in modo da evitare ritardi a tutti i costi. (Questo è il vincolo di fallimento massimo).
+9. Abbinamento Competenze (Soft Constraint): Il motore deve tentare di abbinare le
+competenze richieste dal lavoro con le competenze certificate del dipendente.
+
+2.3 Modulo di Esecuzione e Feedback
+10. PWA (Progressive Web App) Operatore: Interfaccia mobile che mostra il piano
+giornaliero ottimizzato del dipendente, inclusa la rotta di viaggio.
+11. Tracciamento Inizio/Fine (Timbratura): I dipendenti possono "timbrare" l'inizio e la fine
+dell'intervento dall'app mobile, registrando l'orario effettivo.
+12. Raccolta Feedback e Dati Effettivi: Funzionalità per l'operatore per registrare note/problemi
+e il tempo effettivo impiegato, utile per la calibrazione futura dell'algoritmo.
+
+3. Requisiti Non Funzionali e Criteri di Successo
+● Affidabilità (Vincolo Critico): L'algoritmo non deve mai generare un piano che violi le
+finestre temporali dei check-in/check-out (requisito fondamentale).
+● Scalabilità: L'architettura deve essere in grado di supportare l'aggiunta di nuove integrazioni
+API con gestionali PM.
+● Usabilità: L'interfaccia PWA per l'operatore deve essere estremamente semplice, con un
+massimo di 2-3 azioni per timbrare un lavoro.
+
+

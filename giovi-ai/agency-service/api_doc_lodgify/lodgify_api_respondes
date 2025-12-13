@@ -1,0 +1,488 @@
+Booking's details (GET)
+
+
+https://api.lodgify.com/v1/reservation/booking/{id}
+
+Request:
+
+
+import requests
+
+url = "https://api.lodgify.com/v1/reservation/booking/id"
+
+headers = {"accept": "application/json"}
+
+response = requests.get(url, headers=headers)
+
+print(response.text)
+
+
+Responses
+
+200
+OK
+
+Response body
+object
+id
+int32
+Booking or Enquiry Identifier
+
+type
+string | null
+Defines if is a Booking or a Enquiry
+
+booking_type
+string | null
+Determines if this is a Booking or a Enquiry
+
+status
+string | null
+Status of the Booking or Enquiry
+
+source
+string | null
+Source of the booking or enquiry
+
+source_text
+string | null
+Source text of the booking or enquiry
+
+guest
+object
+Guest information
+
+guest_name
+object
+Guest name details
+
+
+guest_name object
+name
+string | null
+deprecated
+Deprecated. Map to GuestName.FirstName
+
+external_id
+string | null
+Guest External Id in channels like Airbnb
+
+email
+string | null
+Guest Email
+
+phone_numbers
+array of strings | null
+Guest Phone Numbers
+
+phone
+string | null
+deprecated
+locale
+string | null
+Guest locale
+
+street_address1
+string | null
+Guest street address 1
+
+street_address2
+string | null
+Guest street address 2
+
+city
+string | null
+Guest city
+
+country_code
+string | null
+Guest Country Code
+
+postal_code
+string | null
+Guest postal code
+
+state
+string | null
+Guest state or province
+
+id
+string | null
+Guest Identifier
+
+country_name
+string | null
+Country Name
+
+arrival
+string | null
+Booking/Enquiry Arrival Date. In yyyy-MM-dd format
+
+departure
+string | null
+Booking/Enquiry Departure Date. In yyyy-MM-dd format
+
+people
+int32 | null
+deprecated
+The number of people (if any) the booking or enquiry references
+
+total_guest_breakdown
+object
+Guest breakdown
+
+adults
+int32
+0 to 2147483647
+Number of adults
+
+children
+int32
+0 to 2147483647
+Number of children
+
+infants
+int32
+0 to 2147483647
+Number of infants
+
+pets
+int32
+0 to 2147483647
+Number of pets
+
+property_id
+int32 | null
+The property Identifier (if any) the booking or enquiry references
+
+property_name
+string | null
+The property Name (if any) the booking or enquiry references
+
+rooms
+array of objects | null
+The list of rooms (if any) the booking or enquiry references
+
+object
+room_type_id
+int32
+Identifier of the room type
+
+guest_breakdown
+object
+required
+Guest breakdown
+
+
+guest_breakdown object
+people
+int32
+deprecated
+Deprecated. Map to GuestBreakdown.Adults
+
+key_code
+string | null
+KeyCode PIN to access to the property rented.
+
+name
+string | null
+Name of the room type of the property
+
+created_at
+date-time
+Booking / Enquiry creation Datetime
+
+is_replied
+boolean
+bool value indicating if the booking/enquiry has been replied to the renter
+
+updated_at
+date-time
+Last update datetime
+
+is_deleted
+boolean
+Boolean indicating if the booking/enquiry is deleted and stored in the trash
+
+date_deleted
+date-time | null
+If is a deleted booking/enquiry then the datetime of deletion, null otherwise
+
+total_amount
+double | null
+Total amount of the booking/enquiry
+
+total_paid
+double
+Total amount paid for the booking/enquiry
+
+amount_to_pay
+double | null
+Amount to pay for the booking/enquiry
+
+thread_uid
+uuid
+Uid of the message thread the booking belongs to
+
+currency
+object
+Object representing a Currency
+
+id
+int32
+Currency identifier
+
+code
+string | null
+Currency code
+
+name
+string | null
+Currency Name
+
+euro_forex
+double
+Exchange rate between currency and Euro
+
+symbol
+string | null
+Currency symbol
+
+note
+string | null
+Admin note about the booking
+
+messages
+array of objects | null
+List of Messages from the owner, renter and system
+
+object
+subject
+string | null
+Subject of the Booking/enquiry message
+
+message
+string | null
+Content of the message
+
+type
+string | null
+Type of the message
+
+is_replied
+boolean
+bool indicating if the message has been replied
+
+created_at
+date-time
+Datetime if the message creation
+
+payment_type
+string | null
+(Obsolete. Use payment_website_id instead.) Payment type for this Booking
+
+payment_address
+string | null
+(Obsolete. Use payment_website_id instead.) Payment Address for this Booking
+
+payment_website_id
+int32 | null
+Id of the website chosen as the payment gateway for this booking.
+
+check_in
+object
+Object that represents check-in for a booking
+
+time
+string | null
+The check-in time Format: HH:mm:ss
+
+initiator
+string | null
+The check-in source of change
+
+check_out
+object
+Object that represents check-out for a booking
+
+time
+string | null
+The check-out time Format: HH:mm:ss
+
+initiator
+string | null
+The check-out source of change
+
+
+
+
+Subscribes to a webhook.
+
+https://api.lodgify.com/webhooks/v1/subscribe
+
+Request
+
+import requests
+
+url = "https://api.lodgify.com/webhooks/v1/subscribe"
+
+headers = {
+    "accept": "application/json",
+    "content-type": "application/*+json"
+}
+
+response = requests.post(url, headers=headers)
+
+print(response.text)
+
+
+Body Params
+target_url
+string | null
+The call-back URL Lodgify site will call when the event is triggered in the system. This has to be unique each time. If it is not unique, we will return a 409 HTTP status code.
+
+event
+string
+enum
+
+
+rate_change
+
+availability_change
+
+booking_new_any_status
+
+booking_new_status_booked
+
+booking_change
+
+booking_status_change_booked
+
+booking_status_change_tentative
+
+booking_status_change_open
+
+booking_status_change_declined
+
+guest_message_received
+Responses
+
+201
+Created
+
+Response body
+object
+id
+string | null
+The unique Id associated with this Webhook. Store this on your side, you will need it later to unsubscribe.
+
+secret
+string | null
+The secret associated with this Webhooks. This is needed to verify signatures when receiving a webhook to make sure its coming from Lodgify. This value will only be returned after the creation of the webhook
+
+
+Webhooks
+In this group we have all the API endpoints used to interact with webhooks. All calls to those endpoints require a valid ApiKey.
+
+To start receiving webhooks calls you need to subscribe to a given event using the subscribe event and providing a target_url (must be unique). Once subscribed, whenever the event happens we will call the provided url with event related information
+
+You can use the list endpoint at any time to see all the webhooks you have
+
+To remove a webhook you need to use the unsubscribe endpoint passing the webhook id
+
+Expected Responses
+The target url should return a 200 OK as a result, if it returns any other response we will retry the delivery several times with some delay between them until a 200 OK is returned or we reach the maximum total amount of retries (currently 10).
+
+As an exception of the rule, we are planning to implement an auto-removal of the webhook subscription when the response of the target_url is a 410 GONE, so if you're returning that as a response you may have your webhooks removed automatically in a future release
+
+We also may remove webhooks that have been failing consistently for some time.
+
+Verifying Responses
+If you want to make sure the request you're receiving are in fact coming from Lodgify, you can verify the signature you'll find in the request header, under the ms-signature name. This signature has the format sha256=SIGNATURE.
+
+Lodgify generates a unique secret key for each endpoint, this secret is only returned at the moment you create the webhook, so save it for verifying the signature later.
+
+To verify the signature you need to:
+
+1. Extract the signature from the header: the signature will be the part at the right after the = sign in the header named ms-signature
+
+2. Prepare the payload: the payload is the actual JSON payload (i.e., the request body)
+
+3. Determine the expected signature: Compute an HMAC with the SHA256 hash function. Use the webhook's signing secret as the key, and use the payload string as the message.
+
+4. Compare the signatures: Compare the signature in the header to the expected signature. Please consider that the header will be Uppercase so depending on the method you use to calculate the signature you might need to convert to uppercase before comparing it
+
+
+
+Add messages to a booking
+
+
+https://api.lodgify.com/v1/reservation/booking/{id}/messages
+
+Request
+
+import requests
+
+url = "https://api.lodgify.com/v1/reservation/booking//messages"
+
+headers = {
+    "accept": "application/json",
+    "content-type": "application/*+json"
+}
+
+response = requests.post(url, headers=headers)
+
+print(response.text)
+
+
+Recent Requests
+Log in to see full request history
+Time	Status	User Agent	
+Make a request to see history.
+0 Requests This Month
+
+Path Params
+id
+int32
+required
+Identifier of the booking
+
+Body Params
+List of messages to be added
+
+
+object
+
+subject
+string | null
+Subject of the Booking/enquiry message
+
+message
+string | null
+Content of the message
+
+type
+string
+enum
+
+Allowed:
+
+Owner
+
+Comment
+
+Renter
+send_notification
+boolean
+When Type is Owner, send a notification to guest via Email if configured in the recipient. If booking source is an external channel the message will be pushed. Settled to False by default for backward compatibility.
+
+
+message_id
+uuid
+The unique idempotent identifier of the message. If not provided, a new Guid will be generated.
+
+
+ADD object
+Responses
+200
+Success

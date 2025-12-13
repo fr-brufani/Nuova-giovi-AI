@@ -27,7 +27,7 @@ gcloud run deploy ${SERVICE_NAME} \
   --cpu 1 \
   --timeout 300 \
   --max-instances 10 \
-  --set-env-vars "APP_ENV=production,FIREBASE_PROJECT_ID=${PROJECT_ID},GMAIL_PUBSUB_TOPIC=projects/${PROJECT_ID}/topics/gmail-notifications-giovi-ai" \
+  --set-env-vars "APP_ENV=production,FIREBASE_PROJECT_ID=${PROJECT_ID},GMAIL_PUBSUB_TOPIC=projects/${PROJECT_ID}/topics/gmail-notifications-giovi-ai,GIOVI_AI_EMAIL_ADDRESS=fr.brufani@gmail.com" \
   --set-secrets "TOKEN_ENCRYPTION_KEY=host-token-encryption-key:latest" \
   --set-secrets "GOOGLE_OAUTH_CLIENT_ID=google-oauth-client-id:latest" \
   --set-secrets "GOOGLE_OAUTH_CLIENT_SECRET=google-oauth-client-secret:latest" \

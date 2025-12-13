@@ -265,3 +265,8 @@ Il servizio espone automaticamente OpenAPI docs su:
 - `http://localhost:8000/docs` (Swagger UI)
 - `http://localhost:8000/redoc` (ReDoc)
 
+
+
+
+
+

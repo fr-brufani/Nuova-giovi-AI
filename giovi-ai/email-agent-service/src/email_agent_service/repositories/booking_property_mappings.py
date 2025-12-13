@@ -156,3 +156,8 @@ class BookingPropertyMappingsRepository:
             updated_at=data.get("updatedAt"),
         )
 
+
+
+
+
+

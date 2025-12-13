@@ -6,3 +6,8 @@
 - Mantieni coerenza con pattern, naming e architettura esistenti; sii proattivo nel reperire log/output necessari e nel chiedere credenziali solo quando indispensabili.---
 alwaysApply: true
 ---
+
+
+
+
+- Modifica solo i file e i servizi strettamente necessari a completare la task richiesta. Evita qualsiasi cambiamento su componenti non coinvolti per non introdurre regressioni.

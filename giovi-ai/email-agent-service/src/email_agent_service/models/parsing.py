@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 class ReservationInfo(BaseModel):
     reservation_id: str = Field(..., alias="reservationId")
-    source: Literal["booking", "airbnb", "scidoo"]
+    source: Literal["booking", "airbnb", "scidoo", "lodgify"]
     voucher_id: Optional[str] = Field(default=None, alias="voucherId")  # ID Voucher da Booking/Scidoo
     source_channel: Optional[Literal["booking", "airbnb"]] = Field(default=None, alias="sourceChannel")  # Canale: Booking o Airbnb (da subject email Scidoo)
     thread_id: Optional[str] = Field(default=None, alias="threadId")  # Thread ID per Airbnb (per matchare messaggi)
@@ -25,7 +25,7 @@ class ReservationInfo(BaseModel):
 
 class GuestMessageInfo(BaseModel):
     reservation_id: str = Field(..., alias="reservationId")
-    source: Literal["booking", "airbnb"]
+    source: Literal["booking", "airbnb", "lodgify"]
     message: str
     language: Optional[str] = None
     reply_to: Optional[str] = Field(default=None, alias="replyTo")
@@ -52,6 +52,8 @@ class ParsedEmail(BaseModel):
         "airbnb_message",
         "scidoo_confirmation",
         "scidoo_cancellation",
+        "lodgify_confirmation",
+        "lodgify_message",
         "unhandled",
     ]
     reservation: Optional[ReservationInfo] = None

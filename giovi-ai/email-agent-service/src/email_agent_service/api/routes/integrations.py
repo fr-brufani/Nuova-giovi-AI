@@ -269,6 +269,14 @@ def setup_gmail_watch(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Integrazione Gmail non trovata per {email}",
         )
+    
+    # Check: Se Lodgify è attivo, blocca Gmail Watch
+    from ...services.integrations.lodgify_helper import is_lodgify_active_for_host
+    if is_lodgify_active_for_host(integration.host_id, firestore_client):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gmail Watch non disponibile: Lodgify è attivo.",
+        )
 
     # Usa topic_name dal payload o dalle settings
     topic_name = payload.topic_name or settings.gmail_pubsub_topic

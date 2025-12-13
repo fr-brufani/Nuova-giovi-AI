@@ -14,6 +14,7 @@ from .scidoo_property_mappings import (
     ScidooPropertyMappingsRepository,
 )
 from .scidoo_integrations import ScidooIntegrationsRepository
+from .lodgify_integrations import LodgifyIntegrationsRepository
 from .smoobu_property_mappings import (
     SmoobuPropertyMapping,
     SmoobuPropertyMappingsRepository,
@@ -37,5 +38,7 @@ __all__ = [
     # Smoobu mappings
     "SmoobuPropertyMappingsRepository",
     "SmoobuPropertyMapping",
+    # Lodgify integrations
+    "LodgifyIntegrationsRepository",
 ]
 

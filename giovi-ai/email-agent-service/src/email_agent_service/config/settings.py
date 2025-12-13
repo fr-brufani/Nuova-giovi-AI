@@ -117,6 +117,37 @@ class AppSettings(BaseSettings):
         validation_alias="SCIDOO_POLLING_INTERVAL",
         description="Intervallo polling prenotazioni Scidoo in secondi (default: 30s)",
     )
+    # SMTP Settings for PM notifications
+    smtp_host: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_HOST",
+        description="SMTP server host per invio email notifiche PM",
+    )
+    smtp_port: int = Field(
+        default=587,
+        validation_alias="SMTP_PORT",
+        description="SMTP server port (default: 587 per TLS)",
+    )
+    smtp_user: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_USER",
+        description="Username SMTP per autenticazione",
+    )
+    smtp_password: Optional[str] = Field(
+        default=None,
+        validation_alias="SMTP_PASSWORD",
+        description="Password SMTP per autenticazione",
+    )
+    smtp_from_email: str = Field(
+        default="noreply@giovi.ai",
+        validation_alias="SMTP_FROM_EMAIL",
+        description="Email mittente per notifiche PM",
+    )
+    giovi_ai_email_address: Optional[str] = Field(
+        default=None,
+        validation_alias="GIOVI_AI_EMAIL_ADDRESS",
+        description="Email Gmail autorizzata per invio notifiche PM (es: fr.brufani@gmail.com)",
+    )
 
     @field_validator("google_oauth_scopes", mode="before")
     @classmethod

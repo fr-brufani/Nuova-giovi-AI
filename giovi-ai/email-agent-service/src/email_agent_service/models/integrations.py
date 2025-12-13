@@ -105,3 +105,43 @@ class ScidooRoomTypesResponse(BaseModel):
     """Response lista room types Scidoo."""
     room_types: list[ScidooRoomType] = Field(..., alias="roomTypes")
 
+
+# Lodgify API Integration Models
+class LodgifyConfigureRequest(BaseModel):
+    """Request per configurare integrazione Lodgify."""
+    api_key: str = Field(..., alias="apiKey", min_length=1)
+    enable: bool = Field(default=True, alias="enable")
+
+
+class LodgifyConfigureResponse(BaseModel):
+    """Response configurazione Lodgify."""
+    host_id: str = Field(..., alias="hostId")
+    connected: bool
+    lodgify_enabled: bool = Field(..., alias="lodgifyEnabled")
+    webhook_ids: dict = Field(default_factory=dict, alias="webhookIds")
+
+
+class LodgifyTestRequest(BaseModel):
+    """Request per test connessione Lodgify."""
+    api_key: Optional[str] = Field(None, alias="apiKey", description="API key opzionale per test senza salvataggio")
+
+
+class LodgifyTestResponse(BaseModel):
+    """Response test connessione Lodgify."""
+    connected: bool
+    error: Optional[str] = None
+
+
+class LodgifyStatusResponse(BaseModel):
+    """Response stato integrazione Lodgify."""
+    host_id: str = Field(..., alias="hostId")
+    connected: bool
+    lodgify_enabled: bool = Field(..., alias="lodgifyEnabled")
+    webhook_ids: dict = Field(default_factory=dict, alias="webhookIds")
+    status: str = "inactive"
+
+
+class LodgifyToggleRequest(BaseModel):
+    """Request per toggle abilitazione Lodgify."""
+    enabled: bool = Field(..., alias="enabled")
+

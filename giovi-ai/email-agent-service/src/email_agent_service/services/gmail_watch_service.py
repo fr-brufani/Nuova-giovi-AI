@@ -13,6 +13,7 @@ from ..services.gmail_service import GmailService
 from ..services.persistence_service import PersistenceService
 from ..services.guest_message_pipeline import GuestMessageContext, GuestMessagePipelineService
 from ..services.gemini_service import GeminiService
+from ..services.pm_notification_service import PMNotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ class GmailWatchService:
         self._firestore_client = firestore_client
         self._guest_pipeline = GuestMessagePipelineService(firestore_client)
         self._gemini_service = GeminiService()
+        self._pm_notification_service = PMNotificationService(firestore_client)
 
     def process_new_emails(self, email: str, notified_history_id: str) -> None:
         """
@@ -56,6 +58,13 @@ class GmailWatchService:
 
         # Recupera host_id e airbnbOnly dalla collezione hosts
         host_id = integration.host_id
+        
+        # Check: Se Lodgify è attivo, ignora notifiche Gmail
+        from ..services.integrations.lodgify_helper import is_lodgify_active_for_host
+        if is_lodgify_active_for_host(host_id, self._firestore_client):
+            logger.info(f"[WATCH] Ignorato: Lodgify attivo per host {host_id}")
+            return  # Esce silenziosamente
+        
         airbnb_only = self._get_airbnb_only_from_host(host_id)
         
         logger.info(f"[WATCH] Host ID: {host_id}, Airbnb Only: {airbnb_only}")
@@ -208,53 +217,92 @@ class GmailWatchService:
                                 
                                 # Step 7: Chiamare Gemini AI con questo contesto
                                 if parsed.guest_message:
-                                    ai_reply = self._gemini_service.generate_reply(
+                                    ai_result = self._gemini_service.generate_reply(
                                         context=context,
                                         guest_message=parsed.guest_message.message,
                                     )
                                     
-                                    if ai_reply:
-                                        logger.info(f"[WATCH] ✅ Risposta AI generata ({len(ai_reply)} caratteri)")
+                                    if not ai_result:
+                                        logger.warning("[WATCH] ⚠️ Impossibile generare risposta AI")
+                                    else:
+                                        # Verifica se l'AI può rispondere
+                                        can_answer = ai_result.get("canAnswer", True)  # Default True per retrocompatibilità
+                                        reply_text = ai_result.get("reply")
+                                        reason = ai_result.get("reason")
                                         
-                                        # Step 8: Inviare risposta email
-                                        try:
-                                            # Estrai informazioni per threading
-                                            reply_to = parsed.guest_message.reply_to
-                                            original_subject = parsed.metadata.subject or "Messaggio"
+                                        if can_answer and reply_text:
+                                            # AI può rispondere: invia risposta al cliente
+                                            logger.info(f"[WATCH] ✅ Risposta AI generata ({len(reply_text)} caratteri)")
                                             
-                                            # Estrai Message-ID originale se disponibile
-                                            original_message_id = parsed.metadata.gmail_message_id
-                                            
-                                            # Invia risposta
-                                            send_result = self._gmail_service.send_reply(
-                                                integration=integration,
-                                                to_email=reply_to or parsed.metadata.sender or "",
-                                                subject=original_subject,
-                                                body=ai_reply,
-                                                reply_to=reply_to,
-                                                in_reply_to=original_message_id,
-                                                references=original_message_id,
-                                            )
-                                            
+                                            # Step 8: Inviare risposta email
+                                            try:
+                                                # Estrai informazioni per threading
+                                                reply_to = parsed.guest_message.reply_to
+                                                original_subject = parsed.metadata.subject or "Messaggio"
+                                                
+                                                # Estrai Message-ID originale se disponibile
+                                                original_message_id = parsed.metadata.gmail_message_id
+                                                
+                                                # Invia risposta
+                                                send_result = self._gmail_service.send_reply(
+                                                    integration=integration,
+                                                    to_email=reply_to or parsed.metadata.sender or "",
+                                                    subject=original_subject,
+                                                    body=reply_text,
+                                                    reply_to=reply_to,
+                                                    in_reply_to=original_message_id,
+                                                    references=original_message_id,
+                                                )
+                                                
+                                                logger.info(
+                                                    f"[WATCH] ✅ Email risposta inviata: "
+                                                    f"messageId={send_result.get('messageId')}, "
+                                                    f"threadId={send_result.get('threadId')}"
+                                                )
+                                                
+                                                # Salva risposta AI in Firestore con tutti i metadati
+                                                self._save_ai_response(
+                                                    context=context,
+                                                    guest_message=parsed.guest_message.message,
+                                                    ai_result=ai_result,
+                                                    gmail_message_id=message_id,
+                                                    reply_message_id=send_result.get("messageId"),
+                                                )
+                                                
+                                            except Exception as e:
+                                                logger.error(f"[WATCH] ❌ Errore invio email risposta: {e}", exc_info=True)
+                                        else:
+                                            # AI non può rispondere: notifica PM
                                             logger.info(
-                                                f"[WATCH] ✅ Email risposta inviata: "
-                                                f"messageId={send_result.get('messageId')}, "
-                                                f"threadId={send_result.get('threadId')}"
+                                                f"[WATCH] ⚠️ AI non può rispondere: {reason or 'Motivo non specificato'}. "
+                                                f"Notifica PM..."
                                             )
                                             
-                                            # Salva risposta AI in Firestore
+                                            # Invia notifica al PM
+                                            pm_notified = self._pm_notification_service.send_notification(
+                                                context=context,
+                                                guest_message=parsed.guest_message.message,
+                                                reason=reason,
+                                            )
+                                            
+                                            # Traccia stato notifica: "sent" se inviata, "failed" se fallita
+                                            pm_notification_status = "sent" if pm_notified else "failed"
+                                            
+                                            if pm_notified:
+                                                logger.info("[WATCH] ✅ Notifica PM inviata con successo")
+                                            else:
+                                                logger.warning("[WATCH] ⚠️ Errore invio notifica PM")
+                                            
+                                            # Salva comunque la risposta AI in Firestore (senza reply_message_id)
+                                            # per tracciare che abbiamo tentato ma non possiamo rispondere
                                             self._save_ai_response(
                                                 context=context,
                                                 guest_message=parsed.guest_message.message,
-                                                ai_reply=ai_reply,
+                                                ai_result=ai_result,
                                                 gmail_message_id=message_id,
-                                                reply_message_id=send_result.get("messageId"),
+                                                reply_message_id=None,
+                                                pm_notification_status=pm_notification_status,
                                             )
-                                            
-                                        except Exception as e:
-                                            logger.error(f"[WATCH] ❌ Errore invio email risposta: {e}", exc_info=True)
-                                    else:
-                                        logger.warning("[WATCH] ⚠️ Impossibile generare risposta AI")
 
                     processed_count += 1
 
@@ -345,14 +393,22 @@ class GmailWatchService:
         self,
         context: GuestMessageContext,
         guest_message: str,
-        ai_reply: str,
+        ai_result: dict,
         gmail_message_id: str,
         reply_message_id: Optional[str],
+        pm_notification_status: Optional[str] = None,
     ) -> None:
         """
-        Salva la risposta AI in Firestore.
+        Aggiorna il documento guest esistente con la risposta AI, creando un documento unificato.
         
         La risposta è salvata in: properties/{propertyId}/conversations/{clientId}/messages
+        
+        Args:
+            context: Contesto del messaggio
+            guest_message: Messaggio originale del guest
+            ai_result: Dict con risposta e metadati da generate_reply()
+            gmail_message_id: ID messaggio Gmail originale
+            reply_message_id: ID messaggio Gmail risposta (se inviata)
         """
         try:
             messages_ref = (
@@ -364,20 +420,129 @@ class GmailWatchService:
                 .collection("messages")
             )
 
-            # Salva la risposta AI
-            message_data = {
-                "sender": "host_ai",
-                "text": ai_reply,
-                "timestamp": firestore.SERVER_TIMESTAMP,
-                "source": "ai_reply",
-                "gmailMessageId": gmail_message_id,
-                "replyMessageId": reply_message_id,
-                "reservationId": context.reservation_id,
-                "guestMessage": guest_message,  # Salva anche il messaggio originale per contesto
-            }
+            # Cerca il documento guest appena salvato usando gmailMessageId
+            from google.cloud.firestore import Query
+            guest_docs = (
+                messages_ref
+                .where("gmailMessageId", "==", gmail_message_id)
+                .where("sender", "==", "guest")
+                .limit(1)
+                .get()
+            )
 
-            messages_ref.add(message_data)
-            logger.info(f"[WATCH] Risposta AI salvata in conversazione: property={context.property_id}, client={context.client_id}")
+            # Estrai dati da ai_result
+            ai_reply_text = ai_result.get("reply", "") or ai_result.get("text", "")
+            prompt = ai_result.get("prompt", "")
+            gemini_metadata = ai_result.get("geminiMetadata", {})
+            context_data = ai_result.get("context", {})
+            was_blocked = ai_result.get("wasBlocked", False)
+            block_reason = ai_result.get("blockReason")
+            can_answer = ai_result.get("canAnswer", True)  # Default True per retrocompatibilità
+            
+            # Determina azione: "sent_to_guest" se canAnswer=True e replyMessageId presente, altrimenti "forwarded_to_pm"
+            ai_action = "sent_to_guest" if (can_answer and reply_message_id) else "forwarded_to_pm"
+
+            if guest_docs:
+                # Aggiorna il documento guest esistente con la risposta AI
+                guest_doc = guest_docs[0]
+                guest_data = guest_doc.to_dict()
+                
+                update_data = {
+                    "aiResponse": ai_reply_text,
+                    "aiAction": ai_action,
+                    "aiTimestamp": firestore.SERVER_TIMESTAMP,
+                    "replyMessageId": reply_message_id,
+                    "pmNotificationStatus": pm_notification_status,  # "sent" | "failed" | null
+                    
+                    # Metadati AI completi
+                    "prompt": {
+                        "fullPrompt": prompt,
+                        "propertyContext": context_data.get("propertyData", {}),
+                        "conversationHistory": context_data.get("conversationHistory", []),
+                    },
+                    "geminiMetadata": gemini_metadata,
+                    "context": {
+                        "propertyId": context_data.get("propertyId"),
+                        "propertyName": context_data.get("propertyName"),
+                        "propertyDataSnapshot": context_data.get("propertyData", {}),
+                        "reservationId": context_data.get("reservationId"),
+                        "clientId": context_data.get("clientId"),
+                        "clientName": context_data.get("clientName"),
+                        "clientEmail": context_data.get("clientEmail"),
+                    },
+                    "quality": {
+                        "wasBlocked": was_blocked,
+                        "blockReason": block_reason,
+                        "responseLength": len(ai_reply_text) if ai_reply_text else 0,
+                    },
+                }
+                
+                # Preserva i dati guest esistenti ma riorganizza in formato unificato
+                if guest_data.get("text"):
+                    update_data["guestMessage"] = guest_data["text"]
+                if guest_data.get("timestamp"):
+                    update_data["guestTimestamp"] = guest_data["timestamp"]
+                    update_data["timestamp"] = guest_data["timestamp"]  # Per ordinamento
+                    update_data["createdAt"] = guest_data["timestamp"]  # Per compatibilità
+                
+                guest_doc.reference.update(update_data)
+                
+                logger.info(
+                    f"[WATCH] Documento unificato aggiornato: "
+                    f"property={context.property_id}, client={context.client_id}, "
+                    f"messageId={guest_doc.id}, aiAction={ai_action}, "
+                    f"tokens={gemini_metadata.get('usageMetadata', {}).get('totalTokenCount', 0)}"
+                )
+            else:
+                # Fallback: se non trova il documento guest, crea uno nuovo unificato
+                logger.warning(
+                    f"[WATCH] Documento guest non trovato per gmailMessageId={gmail_message_id}, "
+                    f"creando documento unificato completo"
+                )
+                
+                message_data = {
+                    "guestMessage": guest_message,
+                    "guestTimestamp": firestore.SERVER_TIMESTAMP,
+                    "timestamp": firestore.SERVER_TIMESTAMP,
+                    "createdAt": firestore.SERVER_TIMESTAMP,
+                    "gmailMessageId": gmail_message_id,
+                    "reservationId": context.reservation_id,
+                    "source": context_data.get("propertyData", {}).get("source", "gmail"),
+                    
+                    "aiResponse": ai_reply_text,
+                    "aiAction": ai_action,
+                    "aiTimestamp": firestore.SERVER_TIMESTAMP,
+                    "replyMessageId": reply_message_id,
+                    "pmNotificationStatus": pm_notification_status,  # "sent" | "failed" | null
+                    
+                    # Metadati AI completi
+                    "prompt": {
+                        "fullPrompt": prompt,
+                        "propertyContext": context_data.get("propertyData", {}),
+                        "conversationHistory": context_data.get("conversationHistory", []),
+                    },
+                    "geminiMetadata": gemini_metadata,
+                    "context": {
+                        "propertyId": context_data.get("propertyId"),
+                        "propertyName": context_data.get("propertyName"),
+                        "propertyDataSnapshot": context_data.get("propertyData", {}),
+                        "reservationId": context_data.get("reservationId"),
+                        "clientId": context_data.get("clientId"),
+                        "clientName": context_data.get("clientName"),
+                        "clientEmail": context_data.get("clientEmail"),
+                    },
+                    "quality": {
+                        "wasBlocked": was_blocked,
+                        "blockReason": block_reason,
+                        "responseLength": len(ai_reply_text) if ai_reply_text else 0,
+                    },
+                }
+                
+                messages_ref.add(message_data)
+                logger.info(
+                    f"[WATCH] Documento unificato creato (fallback): "
+                    f"property={context.property_id}, client={context.client_id}"
+                )
         except Exception as e:
             logger.error(f"[WATCH] Errore salvataggio risposta AI: {e}", exc_info=True)
 

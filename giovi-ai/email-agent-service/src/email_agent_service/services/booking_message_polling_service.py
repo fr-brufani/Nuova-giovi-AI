@@ -14,6 +14,7 @@ from ..models.booking_message import BookingMessage
 from ..repositories.booking_property_mappings import BookingPropertyMappingsRepository
 from ..repositories.processed_messages import ProcessedMessageRepository
 from ..services.guest_message_pipeline import GuestMessagePipelineService
+from ..services.pm_notification_service import PMNotificationService
 from ..services.gemini_service import GeminiService
 from ..services.booking_message_processor import BookingMessageProcessor
 from ..services.booking_reply_service import BookingReplyService
@@ -62,6 +63,7 @@ class BookingMessagePollingService:
         self._processed_repo = ProcessedMessageRepository(firestore_client)
         self._pipeline_service = GuestMessagePipelineService(firestore_client)
         self._message_processor = BookingMessageProcessor()
+        self._pm_notification_service = PMNotificationService(firestore_client)
         self._reply_service = BookingReplyService(messaging_client)
         self._polling_interval = polling_interval or self._settings.booking_polling_interval_messages
         
@@ -339,31 +341,88 @@ class BookingMessagePollingService:
                     # Genera risposta AI e invia (se gemini_service disponibile)
                     if self._gemini_service:
                         try:
-                            reply_text = self._gemini_service.generate_reply(context)
-                            logger.info(
-                                f"[BookingMessagePolling] ✅ Risposta AI generata per messaggio: message_id={message_id}"
+                            ai_result = self._gemini_service.generate_reply(
+                                context=context,
+                                guest_message=booking_message.message_text or "",
                             )
                             
-                            # Invia risposta via BookingReplyService
-                            try:
-                                sent_message_id = self._reply_service.send_reply_with_context(
-                                    booking_message=booking_message,
-                                    context=context,
-                                    reply_text=reply_text,
-                                    mark_as_read=True,
+                            if not ai_result:
+                                logger.warning(
+                                    f"[BookingMessagePolling] ⚠️ Impossibile generare risposta AI per message_id={message_id}"
                                 )
-                                logger.info(
-                                    f"[BookingMessagePolling] ✅ Risposta inviata con successo: "
-                                    f"sent_message_id={sent_message_id}, message_id={message_id}"
-                                )
-                                replied_count += 1
-                            except Exception as e:
-                                logger.error(
-                                    f"[BookingMessagePolling] ❌ Errore invio risposta: {e}",
-                                    exc_info=True,
-                                )
-                                # Continua comunque (abbiamo generato risposta, ma invio fallito)
-                                # Marca comunque come processato per evitare retry infiniti
+                            else:
+                                # Verifica se l'AI può rispondere
+                                can_answer = ai_result.get("canAnswer", True)  # Default True per retrocompatibilità
+                                reply_text = ai_result.get("reply")
+                                reason = ai_result.get("reason")
+                                
+                                if can_answer and reply_text:
+                                    # AI può rispondere: invia risposta al cliente
+                                    logger.info(
+                                        f"[BookingMessagePolling] ✅ Risposta AI generata per messaggio: message_id={message_id}"
+                                    )
+                                    
+                                    # Invia risposta via BookingReplyService
+                                    try:
+                                        sent_message_id = self._reply_service.send_reply_with_context(
+                                            booking_message=booking_message,
+                                            context=context,
+                                            reply_text=reply_text,
+                                            mark_as_read=True,
+                                        )
+                                        
+                                        # Salva risposta AI con metadati in Firestore
+                                        self._save_booking_ai_response(
+                                            context=context,
+                                            guest_message=booking_message.message_text or "",
+                                            ai_result=ai_result,
+                                            booking_message_id=message_id,
+                                            sent_message_id=sent_message_id,
+                                        )
+                                        
+                                        logger.info(
+                                            f"[BookingMessagePolling] ✅ Risposta inviata con successo: "
+                                            f"sent_message_id={sent_message_id}, message_id={message_id}"
+                                        )
+                                        replied_count += 1
+                                    except Exception as e:
+                                        logger.error(
+                                            f"[BookingMessagePolling] ❌ Errore invio risposta: {e}",
+                                            exc_info=True,
+                                        )
+                                        # Continua comunque (abbiamo generato risposta, ma invio fallito)
+                                else:
+                                    # AI non può rispondere: notifica PM
+                                    logger.info(
+                                        f"[BookingMessagePolling] ⚠️ AI non può rispondere: {reason or 'Motivo non specificato'}. "
+                                        f"Notifica PM... (message_id={message_id})"
+                                    )
+                                    
+                                    # Invia notifica al PM
+                                    pm_notified = self._pm_notification_service.send_notification(
+                                        context=context,
+                                        guest_message=booking_message.message_text or "",
+                                        reason=reason,
+                                    )
+                                    
+                                    # Traccia stato notifica: "sent" se inviata, "failed" se fallita
+                                    pm_notification_status = "sent" if pm_notified else "failed"
+                                    
+                                    if pm_notified:
+                                        logger.info("[BookingMessagePolling] ✅ Notifica PM inviata con successo")
+                                    else:
+                                        logger.warning("[BookingMessagePolling] ⚠️ Errore invio notifica PM")
+                                    
+                                    # Salva comunque la risposta AI in Firestore (senza sent_message_id)
+                                    # per tracciare che abbiamo tentato ma non possiamo rispondere
+                                    self._save_booking_ai_response(
+                                        context=context,
+                                        guest_message=booking_message.message_text or "",
+                                        ai_result=ai_result,
+                                        booking_message_id=message_id,
+                                        sent_message_id=None,
+                                        pm_notification_status=pm_notification_status,
+                                    )
                         except Exception as e:
                             logger.error(
                                 f"[BookingMessagePolling] Errore generazione risposta AI: {e}",
@@ -410,6 +469,90 @@ class BookingMessagePollingService:
         except Exception as e:
             logger.error(f"[BookingMessagePolling] Errore polling messaggi: {e}", exc_info=True)
     
+    def _save_booking_ai_response(
+        self,
+        context: GuestMessageContext,
+        guest_message: str,
+        ai_result: dict,
+        booking_message_id: str,
+        sent_message_id: Optional[str],
+        pm_notification_status: Optional[str] = None,
+    ) -> None:
+        """
+        Salva la risposta AI in Firestore con tutti i metadati completi.
+        
+        La risposta è salvata in: properties/{propertyId}/conversations/{clientId}/messages
+        """
+        try:
+            messages_ref = (
+                self._firestore_client
+                .collection("properties")
+                .document(context.property_id)
+                .collection("conversations")
+                .document(context.client_id)
+                .collection("messages")
+            )
+
+            # Estrai dati da ai_result
+            ai_reply_text = ai_result.get("reply", "") or ai_result.get("text", "")
+            prompt = ai_result.get("prompt", "")
+            gemini_metadata = ai_result.get("geminiMetadata", {})
+            context_data = ai_result.get("context", {})
+            was_blocked = ai_result.get("wasBlocked", False)
+            block_reason = ai_result.get("blockReason")
+            can_answer = ai_result.get("canAnswer", True)  # Default True per retrocompatibilità
+            
+            # Determina azione: "sent_to_guest" se canAnswer=True e sentMessageId presente, altrimenti "forwarded_to_pm"
+            ai_action = "sent_to_guest" if (can_answer and sent_message_id) else "forwarded_to_pm"
+
+            # Salva documento unificato (guest message + AI response)
+            message_data = {
+                "guestMessage": guest_message,
+                "guestTimestamp": firestore.SERVER_TIMESTAMP,
+                "timestamp": firestore.SERVER_TIMESTAMP,  # Per ordinamento nella UI
+                "createdAt": firestore.SERVER_TIMESTAMP,  # Per compatibilità query
+                "bookingMessageId": booking_message_id,
+                "reservationId": context.reservation_id,
+                "source": "booking",
+                
+                "aiResponse": ai_reply_text,
+                "aiAction": ai_action,  # "sent_to_guest" o "forwarded_to_pm"
+                "aiTimestamp": firestore.SERVER_TIMESTAMP,
+                "sentMessageId": sent_message_id,
+                "pmNotificationStatus": pm_notification_status,  # "sent" | "failed" | null
+                
+                # NUOVI CAMPI: Prompt completo e metadati
+                "prompt": {
+                    "fullPrompt": prompt,
+                    "propertyContext": context_data.get("propertyData", {}),
+                    "conversationHistory": context_data.get("conversationHistory", []),
+                },
+                "geminiMetadata": gemini_metadata,
+                "context": {
+                    "propertyId": context_data.get("propertyId"),
+                    "propertyName": context_data.get("propertyName"),
+                    "propertyDataSnapshot": context_data.get("propertyData", {}),
+                    "reservationId": context_data.get("reservationId"),
+                    "clientId": context_data.get("clientId"),
+                    "clientName": context_data.get("clientName"),
+                    "clientEmail": context_data.get("clientEmail"),
+                },
+                "quality": {
+                    "wasBlocked": was_blocked,
+                    "blockReason": block_reason,
+                    "responseLength": len(ai_reply_text) if ai_reply_text else 0,
+                },
+            }
+
+            messages_ref.add(message_data)
+            logger.info(
+                f"[BookingMessagePolling] Risposta AI salvata con metadati: "
+                f"property={context.property_id}, client={context.client_id}, "
+                f"tokens={gemini_metadata.get('usageMetadata', {}).get('totalTokenCount', 0)}"
+            )
+        except Exception as e:
+            logger.error(f"[BookingMessagePolling] Errore salvataggio risposta AI: {e}", exc_info=True)
+
     def _confirm_messages(self, number_of_messages: int) -> None:
         """Conferma recupero messaggi dalla coda."""
         try:

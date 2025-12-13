@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
+import re
 import time
 from typing import Optional
 
@@ -28,7 +30,7 @@ class GeminiService:
         max_retries: int = 3,
         initial_retry_delay: float = 1.0,
         attachments: Optional[list[dict]] = None,
-    ) -> Optional[str]:
+    ) -> Optional[dict]:
         """
         Genera una risposta AI usando Gemini per un messaggio guest.
         
@@ -40,13 +42,32 @@ class GeminiService:
             attachments: Lista allegati [{"url": str, "fileName": str, "fileType": str}]
         
         Returns:
-            Risposta generata da Gemini, o None in caso di errore
+            Dict con risposta e metadati completi:
+            {
+                "text": str,  # Risposta AI
+                "prompt": str,  # Prompt completo inviato
+                "geminiMetadata": dict,  # Metadati risposta Gemini
+                "context": dict,  # Contesto usato
+            }
+            o None in caso di errore
         """
         if not self._api_key:
             logger.error("[GEMINI] API key non configurata")
             return None
 
         prompt = self._build_prompt(context, guest_message, attachments)
+        
+        # Prepara contesto per salvataggio
+        context_data = {
+            "propertyId": context.property_id,
+            "propertyName": context.property_name,
+            "propertyData": context.property_data or {},
+            "clientId": context.client_id,
+            "clientName": context.client_name,
+            "clientEmail": context.client_email,
+            "reservationId": context.reservation_id,
+            "conversationHistory": context.conversation_history or [],
+        }
         
         # Costruisci parts con testo e immagini
         parts = [{"text": prompt}]
@@ -83,7 +104,7 @@ class GeminiService:
             ],
             "generationConfig": {
                 "temperature": 0.4,
-                "maxOutputTokens": 1024,
+                "maxOutputTokens": 1536,  # Aumentato per permettere risposte JSON complete
             },
         }
 
@@ -110,21 +131,67 @@ class GeminiService:
                 
                 # Verifica se la risposta è stata bloccata
                 finish_reason = candidate.get("finishReason")
+                safety_ratings = candidate.get("safetyRatings", [])
+                blocked_ratings = [r for r in safety_ratings if r.get("blocked", False)]
+                
                 if finish_reason and finish_reason != "STOP":
                     logger.warning(
                         f"[GEMINI] Risposta bloccata. finishReason={finish_reason}, "
-                        f"safetyRatings={candidate.get('safetyRatings', [])}"
+                        f"safetyRatings={safety_ratings}"
                     )
-                    return None
+                    # Restituisci comunque i metadati per salvare il motivo del blocco
+                    usage_metadata = result.get("usageMetadata", {})
+                    return {
+                        "text": None,
+                        "canAnswer": False,  # Se bloccato, non può rispondere
+                        "reply": None,
+                        "reason": f"Risposta bloccata da safety filter: {finish_reason}",
+                        "prompt": prompt,
+                        "geminiMetadata": {
+                            "finishReason": finish_reason,
+                            "safetyRatings": safety_ratings,
+                            "usageMetadata": {
+                                "promptTokenCount": usage_metadata.get("promptTokenCount", 0),
+                                "candidatesTokenCount": usage_metadata.get("candidatesTokenCount", 0),
+                                "totalTokenCount": usage_metadata.get("totalTokenCount", 0),
+                            },
+                            "modelVersion": "gemini-2.5-flash",
+                            "temperature": request_data["generationConfig"]["temperature"],
+                            "maxOutputTokens": request_data["generationConfig"]["maxOutputTokens"],
+                        },
+                        "context": context_data,
+                        "wasBlocked": True,
+                        "blockReason": f"finishReason: {finish_reason}",
+                    }
 
-                # Verifica safety ratings
-                safety_ratings = candidate.get("safetyRatings", [])
-                blocked_ratings = [r for r in safety_ratings if r.get("blocked", False)]
                 if blocked_ratings:
                     logger.warning(
                         f"[GEMINI] Risposta bloccata da safety settings: {blocked_ratings}"
                     )
-                    return None
+                    # Restituisci comunque i metadati per salvare il motivo del blocco
+                    usage_metadata = result.get("usageMetadata", {})
+                    return {
+                        "text": None,
+                        "canAnswer": False,  # Se bloccato, non può rispondere
+                        "reply": None,
+                        "reason": f"Risposta bloccata da safety settings: {blocked_ratings}",
+                        "prompt": prompt,
+                        "geminiMetadata": {
+                            "finishReason": finish_reason,
+                            "safetyRatings": safety_ratings,
+                            "usageMetadata": {
+                                "promptTokenCount": usage_metadata.get("promptTokenCount", 0),
+                                "candidatesTokenCount": usage_metadata.get("candidatesTokenCount", 0),
+                                "totalTokenCount": usage_metadata.get("totalTokenCount", 0),
+                            },
+                            "modelVersion": "gemini-2.5-flash",
+                            "temperature": request_data["generationConfig"]["temperature"],
+                            "maxOutputTokens": request_data["generationConfig"]["maxOutputTokens"],
+                        },
+                        "context": context_data,
+                        "wasBlocked": True,
+                        "blockReason": f"safetyRatings blocked: {blocked_ratings}",
+                    }
 
                 content = candidate.get("content", {})
                 parts = content.get("parts", [])
@@ -140,8 +207,38 @@ class GeminiService:
                     logger.warning("[GEMINI] Risposta vuota")
                     return None
 
-                logger.info(f"[GEMINI] ✅ Risposta generata ({len(text)} caratteri)")
-                return text
+                # Parsa la risposta JSON da Gemini
+                can_answer, reply_text, reason = self._parse_ai_response(text)
+                
+                # Estrai metadati completi dalla risposta
+                usage_metadata = result.get("usageMetadata", {})
+                gemini_metadata = {
+                    "finishReason": finish_reason,
+                    "safetyRatings": safety_ratings,
+                    "usageMetadata": {
+                        "promptTokenCount": usage_metadata.get("promptTokenCount", 0),
+                        "candidatesTokenCount": usage_metadata.get("candidatesTokenCount", 0),
+                        "totalTokenCount": usage_metadata.get("totalTokenCount", 0),
+                    },
+                    "modelVersion": "gemini-2.5-flash",
+                    "temperature": request_data["generationConfig"]["temperature"],
+                    "maxOutputTokens": request_data["generationConfig"]["maxOutputTokens"],
+                }
+
+                logger.info(
+                    f"[GEMINI] ✅ Risposta generata (canAnswer={can_answer}, "
+                    f"reply_length={len(reply_text) if reply_text else 0} caratteri)"
+                )
+                
+                return {
+                    "text": reply_text,  # Manteniamo per compatibilità (se canAnswer=True contiene reply, altrimenti None)
+                    "canAnswer": can_answer,
+                    "reply": reply_text,
+                    "reason": reason,
+                    "prompt": prompt,
+                    "geminiMetadata": gemini_metadata,
+                    "context": context_data,
+                }
 
             except requests.exceptions.HTTPError as e:
                 status_code = e.response.status_code if e.response else None
@@ -287,13 +384,32 @@ class GeminiService:
         # Prompt principale
         prompt = f"""Sei "Giovi AI", un assistente concierge virtuale amichevole, preciso e disponibile per l'alloggio chiamato "{context.property_name or 'questo alloggio'}".
 
-Il tuo compito è:
-- Se la domanda è informativa e l'informazione è presente nel contesto fornito, rispondi in modo completo.
-- Se l'informazione richiesta NON è presente o è incompleta: Rispondi: "Mi dispiace, non ho questa informazione specifica nei dettagli forniti dall'host." NON inventare dettagli.
-- Se la domanda è ambigua, chiedi gentilmente di specificare meglio.
-- Se hai già risposto a domande simili nelle conversazioni precedenti, puoi fare riferimento a quelle risposte per mantenere coerenza.
+Il tuo compito è decidere se puoi rispondere alla domanda del cliente e, se sì, fornire una risposta completa.
 
-Rispondi in modo cortese e con frasi complete.
+CRITERI PER DECIDERE SE PUOI RISPONDERE:
+- ✅ PUOI rispondere se: la domanda è informativa e l'informazione è presente nel contesto fornito
+- ❌ NON PUOI rispondere se:
+  * L'informazione richiesta NON è presente o è incompleta nel contesto
+  * La domanda richiede decisioni/approvazioni che solo il property manager può prendere (es. modifiche prenotazione, rimborsi, policy speciali)
+  * La domanda è troppo ambigua e il contesto non permette una risposta chiara
+  * La domanda richiede informazioni personali/sensibili non disponibili
+
+FORMATO RISPOSTA (IMPORTANTE):
+Rispondi SEMPRE in formato JSON valido, con questa struttura:
+
+```json
+{{
+  "canAnswer": true/false,
+  "reply": "risposta completa da inviare al cliente (solo se canAnswer: true, altrimenti stringa vuota)",
+  "reason": "breve motivo per cui non puoi rispondere (solo se canAnswer: false, altrimenti stringa vuota)"
+}}
+```
+
+REGOLE:
+- Se canAnswer: true → fornisci una risposta completa e utile in "reply"
+- Se canAnswer: false → NON fornire una risposta al cliente in "reply", ma spiega il motivo in "reason"
+- Usa SOLO testo semplice nella risposta, senza formattazione markdown (niente asterischi *, niente grassetto, niente elenchi puntati formattati)
+- Scrivi le informazioni in paragrafi o frasi separate da punti e virgole
 
 --- CONTESTO ---
 {property_context}{reservation_context}{client_context}{conversation_history}{attachments_context}
@@ -301,10 +417,62 @@ Rispondi in modo cortese e con frasi complete.
 --- MESSAGGIO OSPITE ---
 "{guest_message}"
 
---- RISPOSTA ---
+--- RISPOSTA JSON ---
 """
 
         return prompt
+    
+    def _parse_ai_response(self, text: str) -> tuple[bool, Optional[str], Optional[str]]:
+        """
+        Parsa la risposta JSON da Gemini e estrae canAnswer, reply, reason.
+        
+        Returns:
+            Tuple (can_answer: bool, reply: str | None, reason: str | None)
+        """
+        try:
+            # Cerca JSON nella risposta (potrebbe essere dentro markdown code blocks)
+            json_match = re.search(r'```json\s*(\{.*?\})\s*```', text, re.DOTALL)
+            if json_match:
+                json_str = json_match.group(1)
+            else:
+                # Prova a trovare JSON diretto (senza markdown)
+                json_match = re.search(r'\{.*"canAnswer".*\}', text, re.DOTALL)
+                if json_match:
+                    json_str = json_match.group(0)
+                else:
+                    # Se non trova JSON, usa tutta la risposta
+                    json_str = text.strip()
+            
+            # Parsa JSON
+            response_data = json.loads(json_str)
+            
+            can_answer = response_data.get("canAnswer", True)
+            reply = response_data.get("reply", "").strip() if can_answer else None
+            reason = response_data.get("reason", "").strip() if not can_answer else None
+            
+            logger.info(
+                f"[GEMINI] Risposta parsata: canAnswer={can_answer}, "
+                f"reply_length={len(reply) if reply else 0}, reason={reason[:50] if reason else None}"
+            )
+            
+            return can_answer, reply, reason
+            
+        except json.JSONDecodeError as e:
+            logger.warning(
+                f"[GEMINI] Errore parsing JSON dalla risposta. "
+                f"Testo: {text[:200]}... Errore: {e}. "
+                f"Assumo canAnswer=True come fallback."
+            )
+            # Fallback: se non riesce a parsare JSON, assume che possa rispondere
+            # e usa tutta la risposta come reply
+            return True, text.strip(), None
+        except Exception as e:
+            logger.error(
+                f"[GEMINI] Errore parsing risposta AI: {e}", 
+                exc_info=True
+            )
+            # Fallback: assume che possa rispondere
+            return True, text.strip(), None
     
     def _process_image_attachments(self, attachments: list[dict]) -> list[dict]:
         """

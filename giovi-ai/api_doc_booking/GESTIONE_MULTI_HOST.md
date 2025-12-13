@@ -215,3 +215,8 @@ booking_property_id (Booking.com) → host_id (nostro sistema)
 
 **Ricorda:** Il servizio è **multi-host by design**. Ogni prenotazione/messaggio viene automaticamente mappato al corretto host usando `booking_property_id` → `host_id` mapping.
 
+
+
+
+
+

@@ -163,3 +163,8 @@ class SmoobuPropertyMappingsRepository:
         """Restituisce la collection reference."""
         return self._client.collection(self.COLLECTION)
 
+
+
+
+
+

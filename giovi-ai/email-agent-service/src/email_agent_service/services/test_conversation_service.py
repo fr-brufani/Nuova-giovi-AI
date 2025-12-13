@@ -12,6 +12,7 @@ from ..repositories.properties import PropertiesRepository
 from ..repositories.reservations import ReservationsRepository
 from ..services.gemini_service import GeminiService
 from ..services.guest_message_pipeline import GuestMessageContext, GuestMessagePipelineService
+from ..services.pm_notification_service import PMNotificationService
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ class TestConversationService:
         self._reservations_repo = ReservationsRepository(firestore_client)
         self._guest_pipeline = GuestMessagePipelineService(firestore_client)
         self._gemini_service = GeminiService()
+        self._pm_notification_service = PMNotificationService(firestore_client)
 
     def create_test_reservation(
         self,
@@ -167,30 +169,7 @@ class TestConversationService:
                 .collection("messages")
             )
             
-            message_data = {
-                "sender": "guest",
-                "text": message_text,
-                "timestamp": firestore.SERVER_TIMESTAMP,
-                "source": "test",
-                "reservationId": reservation_id,
-                "isTest": True,
-            }
-            
-            if attachments:
-                message_data["attachments"] = attachments
-            
-            # Aggiungi messaggio e ottieni ID
-            # Firestore add() ritorna una tupla (timestamp, DocumentReference)
-            _, message_doc_ref = messages_ref.add(message_data)
-            guest_message_id = message_doc_ref.id
-            
-            logger.info(
-                f"[TEST] Messaggio guest salvato: messageId={guest_message_id}, "
-                f"propertyId={property_id}, clientId={client_id}"
-            )
-            
             # Estrai contesto usando la stessa logica di produzione
-            # Costruiamo un contesto test riutilizzando la logica esistente
             property_data = self._properties_repo.get_by_id(property_id)
             property_name = property_data.get("name") if property_data else None
             
@@ -216,35 +195,112 @@ class TestConversationService:
             )
             
             # Genera risposta AI usando la stessa logica di produzione
-            ai_reply = self._gemini_service.generate_reply(
+            ai_result = self._gemini_service.generate_reply(
                 context=context,
                 guest_message=message_text,
                 attachments=attachments,
             )
             
-            if ai_reply:
-                # Salva risposta AI
-                ai_message_data = {
-                    "sender": "host_ai",
-                    "text": ai_reply,
-                    "timestamp": firestore.SERVER_TIMESTAMP,
-                    "source": "ai_reply",
-                    "reservationId": reservation_id,
-                    "guestMessage": message_text,
-                    "isTest": True,
-                }
+            # Crea un documento unico per lo scambio (guest message + AI response)
+            guest_timestamp = firestore.SERVER_TIMESTAMP
+            message_data = {
+                "guestMessage": message_text,
+                "guestTimestamp": guest_timestamp,
+                "timestamp": guest_timestamp,  # Per ordinamento nella UI
+                "createdAt": guest_timestamp,  # Per compatibilità query
+                "source": "test",
+                "reservationId": reservation_id,
+                "isTest": True,
+            }
+            
+            if attachments:
+                message_data["attachments"] = attachments
+            
+            # Processa risposta AI se presente
+            if ai_result:
+                # Estrai dati da ai_result
+                can_answer = ai_result.get("canAnswer", True)
+                ai_reply_text = ai_result.get("reply") or ai_result.get("text", "")
+                reason = ai_result.get("reason")
+                prompt = ai_result.get("prompt", "")
+                gemini_metadata = ai_result.get("geminiMetadata", {})
+                context_data = ai_result.get("context", {})
+                was_blocked = ai_result.get("wasBlocked", False)
+                block_reason = ai_result.get("blockReason")
                 
-                messages_ref.add(ai_message_data)
+                # Determina azione AI
+                ai_action = "sent_to_guest" if can_answer else "forwarded_to_pm"
+                pm_notification_status = None
                 
-                logger.info(
-                    f"[TEST] Risposta AI salvata: propertyId={property_id}, "
-                    f"clientId={client_id}, replyLength={len(ai_reply)}"
-                )
+                # Se l'AI non può rispondere, notifica PM
+                if not can_answer:
+                    logger.info(
+                        f"[TEST] ⚠️ AI non può rispondere: {reason or 'Motivo non specificato'}. "
+                        f"Notifica PM..."
+                    )
+                    
+                    # Invia notifica al PM
+                    pm_notified = self._pm_notification_service.send_notification(
+                        context=context,
+                        guest_message=message_text,
+                        reason=reason,
+                    )
+                    
+                    # Traccia stato notifica: "sent" se inviata, "failed" se fallita
+                    pm_notification_status = "sent" if pm_notified else "failed"
+                    
+                    if pm_notified:
+                        logger.info("[TEST] ✅ Notifica PM inviata con successo")
+                    else:
+                        logger.warning("[TEST] ⚠️ Errore invio notifica PM")
+                    
+                    # Salva messaggio indicando che non può rispondere (ma vuoto per il frontend)
+                    ai_reply_text = ""
                 
-                return guest_message_id, ai_reply
+                # Aggiungi risposta AI al documento
+                message_data.update({
+                    "aiResponse": ai_reply_text,
+                    "aiAction": ai_action,
+                    "aiTimestamp": firestore.SERVER_TIMESTAMP,
+                    "pmNotificationStatus": pm_notification_status,  # "sent" | "failed" | null
+                    
+                    # Metadati AI completi
+                    "prompt": {
+                        "fullPrompt": prompt,
+                        "propertyContext": context_data.get("propertyData", {}),
+                        "conversationHistory": context_data.get("conversationHistory", []),
+                    },
+                    "geminiMetadata": gemini_metadata,
+                    "context": {
+                        "propertyId": context_data.get("propertyId"),
+                        "propertyName": context_data.get("propertyName"),
+                        "propertyDataSnapshot": context_data.get("propertyData", {}),
+                        "reservationId": context_data.get("reservationId"),
+                        "clientId": context_data.get("clientId"),
+                        "clientName": context_data.get("clientName"),
+                        "clientEmail": context_data.get("clientEmail"),
+                    },
+                    "quality": {
+                        "wasBlocked": was_blocked,
+                        "blockReason": block_reason,
+                        "responseLength": len(ai_reply_text) if ai_reply_text else 0,
+                    },
+                })
             else:
-                logger.warning(f"[TEST] Nessuna risposta AI generata per messaggio {guest_message_id}")
-                return guest_message_id, None
+                logger.warning(f"[TEST] Nessuna risposta AI generata per messaggio")
+            
+            # Salva documento unico
+            _, message_doc_ref = messages_ref.add(message_data)
+            message_id = message_doc_ref.id
+            
+            logger.info(
+                f"[TEST] Scambio salvato: messageId={message_id}, "
+                f"propertyId={property_id}, clientId={client_id}, "
+                f"hasAiResponse={bool(ai_result and ai_result.get('reply'))}"
+            )
+            
+            ai_reply_text = ai_result.get("reply", "") if ai_result else None
+            return message_id, ai_reply_text
                 
         except Exception as e:
             logger.error(f"[TEST] Errore invio messaggio test: {e}", exc_info=True)
@@ -281,15 +337,69 @@ class TestConversationService:
             for doc in reversed(docs):
                 data = doc.to_dict()
                 # Include solo messaggi test per coerenza
-                if data.get("isTest", False):
+                if not data.get("isTest", False):
+                    continue
+                
+                # NUOVA STRUTTURA UNIFICATA: un documento può contenere guestMessage + risposta (AI o host)
+                guest_message = data.get("guestMessage")
+                ai_response = data.get("aiResponse")
+                host_response = data.get("hostResponse")
+                
+                if guest_message:
+                    # Documento unificato: aggiungi messaggio guest
+                    messages.append({
+                        "id": f"{doc.id}_guest",
+                        "sender": "guest",
+                        "text": guest_message,
+                        "timestamp": data.get("guestTimestamp") or data.get("timestamp"),
+                        "attachments": data.get("attachments", []),
+                        "imageUrl": data.get("imageUrl"),
+                        "isTest": True,
+                    })
+                    
+                    # Aggiungi risposta AI se presente
+                    if ai_response:
+                        ai_action = data.get("aiAction")
+                        is_ai = bool(ai_action)  # True se c'è aiAction
+                        messages.append({
+                            "id": f"{doc.id}_ai",
+                            "sender": "host",
+                            "text": ai_response,
+                            "timestamp": data.get("aiTimestamp") or data.get("timestamp"),
+                            "attachments": [],
+                            "imageUrl": None,
+                            "isTest": True,
+                            "isAI": is_ai,  # Flag per identificare messaggi AI
+                        })
+                    
+                    # Aggiungi risposta host manuale se presente
+                    if host_response:
+                        messages.append({
+                            "id": f"{doc.id}_host",
+                            "sender": "host",
+                            "text": host_response,
+                            "timestamp": data.get("hostTimestamp") or data.get("timestamp"),
+                            "attachments": [],
+                            "imageUrl": None,
+                            "isTest": True,
+                        })
+                else:
+                    # STRUTTURA VECCHIA (retrocompatibilità): documenti separati
+                    sender = data.get("sender", "unknown")
+                    is_ai_old_format = (
+                        sender == "host_ai" or 
+                        data.get("source") == "ai_reply" or
+                        bool(data.get("aiAction"))
+                    )
                     messages.append({
                         "id": doc.id,
-                        "sender": data.get("sender", "unknown"),
+                        "sender": sender if sender != "host_ai" else "host",
                         "text": data.get("text", ""),
                         "timestamp": data.get("timestamp"),
                         "attachments": data.get("attachments", []),
                         "imageUrl": data.get("imageUrl"),
-                        "isTest": data.get("isTest", False),
+                        "isTest": True,
+                        "isAI": is_ai_old_format and (sender == "host_ai" or sender == "host"),
                     })
             
             return messages

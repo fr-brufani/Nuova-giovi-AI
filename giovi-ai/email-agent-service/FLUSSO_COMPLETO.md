@@ -201,3 +201,8 @@ Hai detto che quando provi a configurare mail, il file non si aggiorna. Questo p
 2. **Step 5**: Implementare Gmail watch
 3. **Step 6-8**: Pipeline completa AI reply
 
+
+
+
+
+

@@ -183,3 +183,8 @@ def test_should_process_message_returns_false_for_missing_reference():
     
     assert BookingMessageProcessor.should_process_message(message_without_ref) is False
 
+
+
+
+
+

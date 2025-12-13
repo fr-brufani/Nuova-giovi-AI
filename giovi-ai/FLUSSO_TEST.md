@@ -227,3 +227,8 @@ Il problema è che `GmailIntegrationCard` usa una query Firestore: `where('hostI
 
 Posso vedere i log in tempo reale! 🎉
 
+
+
+
+
+

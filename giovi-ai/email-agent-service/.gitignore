@@ -11,6 +11,8 @@ __pycache__/
 
 # Firebase credentials (NON COMMITTARE MAI)
 *firebase*credentials*.json
+*firebase*credentials*
+firebase credentials
 *serviceAccount*.json
 *service-account*.json
 *Firebase*sdk*

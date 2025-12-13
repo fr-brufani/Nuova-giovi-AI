@@ -394,3 +394,8 @@ curl -X PATCH "http://localhost:8000/integrations/hosts/host-xyz/airbnb-only?ena
 - **Repository:** `repositories/reservations.py`, `repositories/clients.py`, `repositories/properties.py`
 - **API:** `api/routes/integrations.py`
 
+
+
+
+
+

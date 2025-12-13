@@ -95,3 +95,8 @@ class ScidooIntegrationsRepository:
             "updatedAt": firestore.SERVER_TIMESTAMP,
         })
 
+
+
+
+
+

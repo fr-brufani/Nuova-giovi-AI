@@ -275,3 +275,8 @@ class BookingReservationClient:
         response = self._request("POST", "OTA_HotelResModifyNotif", data=reservations_xml)
         return response.text
 
+
+
+
+
+

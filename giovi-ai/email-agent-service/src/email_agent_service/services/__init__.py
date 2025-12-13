@@ -7,6 +7,7 @@ from .integrations.oauth_service import (
 from .persistence_service import PersistenceService
 from .guest_message_pipeline import GuestMessagePipelineService, GuestMessageContext
 from .gemini_service import GeminiService
+from .pm_notification_service import PMNotificationService
 from .booking_reservation_polling_service import BookingReservationPollingService
 from .booking_message_polling_service import BookingMessagePollingService
 from .scidoo_reservation_polling_service import ScidooReservationPollingService
@@ -24,6 +25,7 @@ __all__ = [
     "GuestMessagePipelineService",
     "GuestMessageContext",
     "GeminiService",
+    "PMNotificationService",
     # Booking.com polling services
     "BookingReservationPollingService",
     "BookingMessagePollingService",

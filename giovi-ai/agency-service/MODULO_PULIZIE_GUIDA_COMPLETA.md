@@ -829,3 +829,8 @@ match /cleaningJobs/{jobId} {
 **Ultimo Aggiornamento**: 20 Novembre 2025  
 **Versione Documento**: 1.0
 
+
+
+
+
+

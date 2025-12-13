@@ -411,3 +411,8 @@ python3 scripts/test_manual_e2e.py
 
 **Ricorda:** 🚀 **Sviluppa con mock mode, testa automaticamente tutto ciò che puoi, e usa test manuali SOLO quando hai credenziali e serve verificare API reali!**
 
+
+
+
+
+

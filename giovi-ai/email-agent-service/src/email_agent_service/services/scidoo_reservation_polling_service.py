@@ -298,3 +298,8 @@ class ScidooReservationPollingService:
         self._client_cache[host_id] = client
         return client
 
+
+
+
+
+
